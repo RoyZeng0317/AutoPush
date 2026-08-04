@@ -9,7 +9,17 @@ from cx_Freeze import setup, Executable
 # 這些模組彼此以同層 import 方式互相引用(參考 lib/GUI.py 開頭的 import)
 build_exe_options = {
     "packages": ["pystray", "PIL", "tkinter", "urllib", "winreg", "json"],
-    "includes": ["main", "config", "device_auth", "autostart"],
+    # pystray 的 Windows 後端(_win32.py/_base.py/_util/win32.py)是在執行期才依 sys.platform 用
+    # importlib 動態選入的，cx_Freeze 的靜態掃描看不到 pystray/__init__.py 之外、這些後端檔案自己
+    # 用到的標準庫模組，以下皆未被專案自身程式碼直接 import 到，需在這裡明確列出強制打包，
+    # 否則會在執行 AutoPush.exe 時才一個一個蹦出 ImportError(pystray 會誤判成「this platform is
+    # not supported」): queue/threading(執行緒安全佇列)、ctypes(呼叫 Win32 API)、
+    # functools/inspect/itertools(_base.py 內部使用)、logging(pystray 內部記錄)、
+    # tempfile/contextlib(_util/__init__.py 產生暫存圖示檔用)
+    "includes": [
+        "main", "config", "device_auth", "autostart",
+        "queue", "ctypes", "functools", "inspect", "itertools", "logging", "tempfile", "contextlib",
+    ],
     "path": sys.path + ["lib"],
     "include_files": ["icon.png"],  # 與 AutoPush.exe 放在同一層，供 lib/GUI.py 的 ICON_PATH 讀取(frozen 模式)
     "excludes": ["test", "unittest"],
