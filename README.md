@@ -1,6 +1,6 @@
 # AutoPush
-- 繁體中文(#繁體中文)
-- English(#English)
+- [繁體中文](#繁體中文)
+- [English](#English)
 # 繁體中文
 ## 安裝
 ```bash
