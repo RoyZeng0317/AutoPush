@@ -112,6 +112,13 @@ class AutoPushGUI:
         self.status_label = tk.Label(win, text="尚未啟動")
         self.status_label.pack(fill="x", padx=10, pady=5)
 
+        # 執行歷史紀錄：顯示 main.py 的 commit_and_push 自動寫入 history.log 的每次執行結果
+        history_frame = tk.LabelFrame(win, text="執行歷史紀錄")
+        history_frame.pack(fill="both", expand=True, padx=10, pady=5)
+        self.history_listbox = tk.Listbox(history_frame, height=6)
+        self.history_listbox.pack(fill="both", expand=True, padx=5, pady=5)
+        self.refresh_history()
+
         # 關閉視窗(右上角 X)時不結束程式，改為縮到系統匣繼續背景自動 Push；要完全結束請按「完全結束程式」或系統匣選單的「結束」
         self.win.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
 
@@ -261,6 +268,14 @@ class AutoPushGUI:
             self.running_threads[folder] = (thread, stop_event)
             thread.start()
         self.status_label.config(text=f"執行中: {len(self.running_threads)} 個資料夾，頻率 {minutes} 分鐘")
+
+    # 讀取並顯示執行歷史紀錄；自動 Push 在背景執行緒寫入 history.log，這裡改用定時輪詢刷新而非即時回呼
+    def refresh_history(self):
+        self.history_listbox.delete(0, tk.END)
+        status_text = {"success": "成功", "failed": "失敗", "skipped": "無變更"}
+        for r in main.load_history()[-50:][::-1]:
+            self.history_listbox.insert(tk.END, f"[{r['time']}] {r['folder']} - {status_text.get(r['status'], r['status'])} - {r['summary']}")
+        self.win.after(30000, self.refresh_history)
 
     # 停止所有正在執行的自動 Push 背景執行緒
     def stop_auto_push(self):
