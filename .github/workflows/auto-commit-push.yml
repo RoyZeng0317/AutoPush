@@ -1,0 +1,75 @@
+name: Auto Commit and Push
+
+# 需求 04: 要求能夠直接自動化的執行 commit 功能，可以自動寫上 summary 與 Description
+# 本 workflow 是這個需求在 GitHub 這一端的對應實作: 不需使用者手動啟動 AutoPush.exe，
+# 由 GitHub Actions 定期(或手動觸發)自動偵測本倉庫的變更並自動 commit + push，
+# 可在 GitHub 網站的 Actions 分頁與 commit 紀錄確認此功能是否正常運作
+on:
+  schedule:
+    - cron: "0 */6 * * *"  # 每 6 小時自動執行一次
+  workflow_dispatch: {}     # 可在 Actions 分頁手動觸發，方便立即驗證功能是否正常
+
+# 避免排程與手動觸發同時執行造成 push 衝突，同一時間只允許一個執行中的自動 commit/push
+concurrency:
+  group: auto-commit-push
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # 需要寫入權限才能 push 回本倉庫
+
+jobs:
+  auto-commit-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true  # 保留 checkout 產生的認證，供後續 git push 使用內建的 GITHUB_TOKEN
+
+      # 依專案慣例，Index/資料夾底下存放 yyyy-MM-dd.md 格式的歸納總結檔案(見 CLAUDE.md 規則 04)
+      # 這裡每次執行都在當天的索引檔案附加一筆執行紀錄，讓自動 commit/push 有實際變更內容可以提交
+      - name: 更新今日索引檔案(產生可被偵測到的變更)
+        run: |
+          TODAY=$(date -u '+%Y-%m-%d')
+          INDEX_FILE="Index/${TODAY}.md"
+          mkdir -p Index
+          if [ ! -f "$INDEX_FILE" ]; then
+            echo "# ${TODAY} 需求索引" > "$INDEX_FILE"
+            echo "" >> "$INDEX_FILE"
+          fi
+          {
+            echo ""
+            echo "## GitHub Actions 自動 Commit/Push 執行紀錄"
+            echo "- 觸發方式: ${{ github.event_name }}"
+            echo "- 執行時間: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          } >> "$INDEX_FILE"
+
+      # 依 git status 自動產生 summary(維持與 lib/main.py 的 build_commit_message() 相同的
+      # "yyyy-MM-dd auto commit" 格式) 與 description(列出新增/修改/刪除的檔案)，沒有變更則略過 commit
+      - name: 自動 commit 並 push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet && git diff --cached --quiet; then
+            echo "沒有變更，略過 commit"
+            exit 0
+          fi
+
+          TODAY=$(date -u '+%Y-%m-%d')
+          SUMMARY="${TODAY} auto commit"
+
+          ADDED=$(git status --porcelain | grep -E '^(A |\?\? )' | cut -c4- | paste -sd ', ' -)
+          MODIFIED=$(git status --porcelain | grep -E '^( M|M )' | cut -c4- | paste -sd ', ' -)
+          DELETED=$(git status --porcelain | grep -E '^( D|D )' | cut -c4- | paste -sd ', ' -)
+
+          DESCRIPTION=""
+          [ -n "$ADDED" ] && DESCRIPTION="${DESCRIPTION}新增: ${ADDED}"$'\n'
+          [ -n "$MODIFIED" ] && DESCRIPTION="${DESCRIPTION}修改: ${MODIFIED}"$'\n'
+          [ -n "$DELETED" ] && DESCRIPTION="${DESCRIPTION}刪除: ${DELETED}"$'\n'
+          [ -z "$DESCRIPTION" ] && DESCRIPTION="無檔案變更內容"
+
+          git add -A
+          git commit -m "$SUMMARY" -m "$DESCRIPTION"
+          git push origin HEAD:${{ github.ref_name }}
