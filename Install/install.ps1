@@ -11,6 +11,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw "請先安裝 Git for Windows（https://git-scm.com/download/win）。" }
 # 專案根目錄 = Install 資料夾的上一層(本腳本存放於 Install/install.ps1)
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
@@ -62,11 +63,14 @@ if (-not (Test-Path $VenvPython)) {
     Write-Host "建立虛擬環境..."
     $pyArgs = $pythonInfo.Args
     & $pythonInfo.Exe @pyArgs -m venv $VenvDir
+    if ($LASTEXITCODE -ne 0) { throw "建立 Python 虛擬環境失敗" }
 }
 
 Write-Host "安裝相依套件(Pillow, pystray)..."
 & $VenvPython -m pip install --upgrade pip --quiet
+if ($LASTEXITCODE -ne 0) { throw "更新 pip 失敗" }
 & $VenvPython -m pip install --quiet pillow pystray
+if ($LASTEXITCODE -ne 0) { throw "安裝相依套件失敗" }
 
 # 4. 建立捷徑: 使用 venv 的 pythonw.exe(無主控台黑窗)執行 lib/GUI.py，圖示改用 icon.ico
 $GuiScript = Join-Path $InstallDir "lib\GUI.py"

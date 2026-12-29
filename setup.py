@@ -17,19 +17,20 @@ build_exe_options = {
     # functools/inspect/itertools(_base.py 內部使用)、logging(pystray 內部記錄)、
     # tempfile/contextlib(_util/__init__.py 產生暫存圖示檔用)
     "includes": [
-        "main", "config", "device_auth", "autostart",
+        "main", "config", "device_auth", "autostart", "safe_push",
         "queue", "ctypes", "functools", "inspect", "itertools", "logging", "tempfile", "contextlib",
     ],
     "path": sys.path + ["lib"],
     "include_files": ["icon.png"],  # 與 AutoPush.exe 放在同一層，供 lib/GUI.py 的 ICON_PATH 讀取(frozen 模式)
     "excludes": ["test", "unittest"],
+    "include_msvcr": True,
 }
 
 # upgrade_code 需固定不變，之後版本更新才能正確覆蓋舊版而不是安裝出兩份 AutoPush
 bdist_msi_options = {
     "upgrade_code": "{2F3B6C9E-6E2E-4B8A-9C7A-5E1D2F6A9B10}",
     "add_to_path": False,
-    "initial_target_dir": r"[ProgramFiles64Folder]\AutoPush",
+    "initial_target_dir": r"[LocalAppDataFolder]Programs\AutoPush",
     "install_icon": "icon.ico",
     "summary_data": {
         "author": "Roy Zeng",
@@ -50,7 +51,7 @@ executables = [
 
 setup(
     name="AutoPush",
-    version="1.0.0",
+    version="1.1.1",
     description="AutoPush - 自動化 GitHub Commit/Push 工具",
     options={"build_exe": build_exe_options, "bdist_msi": bdist_msi_options},
     executables=executables,

@@ -1,0 +1,83 @@
+name: Windows MSI QA (isolated test branch)
+on:
+  push:
+    branches: ['qa/autopush-windows-msi-20261229']
+permissions:
+  contents: read
+jobs:
+  windows-install:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Build and test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config --global core.autocrlf false
+          python -m pip install 'cx_Freeze==8.7.2' pillow pystray
+          if ($LASTEXITCODE -ne 0) { throw "dependency installation failed" }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw "unit tests failed" }
+          python setup.py bdist_msi
+          if ($LASTEXITCODE -ne 0) { throw "MSI build failed" }
+          $files = @(Get-ChildItem dist -Filter '*.msi')
+          if ($files.Count -ne 1) { throw "expected exactly one newly built MSI" }
+          New-Item -ItemType Directory -Force qa-artifacts | Out-Null
+          Copy-Item $files[0].FullName qa-artifacts/AutoPush-1.1.1-x64.msi
+          Get-FileHash qa-artifacts/AutoPush-1.1.1-x64.msi -Algorithm SHA256 | Out-File qa-artifacts/SHA256.txt
+      - name: Install, open the real Tk GUI, then uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Join-Path $PWD 'qa-artifacts\AutoPush-1.1.1-x64.msi'
+          $log = Join-Path $PWD 'qa-artifacts\install.log'
+          $uninstallLog = Join-Path $PWD 'qa-artifacts\uninstall.log'
+          $report = Join-Path $env:TEMP AutoPush-gui-selftest.json
+          $target = Join-Path $env:LOCALAPPDATA 'Programs\AutoPush'
+          $app = Join-Path $target AutoPush.exe
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /L*v `"$log`"" -Wait -PassThru
+          "install_exit=$($install.ExitCode)" | Tee-Object -FilePath qa-artifacts/QA.txt
+          if ($install.ExitCode -notin @(0,3010)) { throw "MSI install failed: $($install.ExitCode)" }
+          if (-not (Test-Path $app)) { throw "Expected installed exe not found: $app" }
+          $process = $null
+          try {
+            $p = Start-Process $app -ArgumentList '--self-test' -PassThru
+            if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force; throw 'GUI self-test timed out' }
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $report)) { throw "GUI self-test failed: $($p.ExitCode)" }
+            $json = Get-Content $report -Raw | ConvertFrom-Json
+            if (-not $json.ok -or $json.title -notmatch '1\.1\.1' -or $json.widgets -lt 5) { throw "GUI validation failed" }
+            Copy-Item $report qa-artifacts/gui-selftest.json
+            $process = Start-Process $app -PassThru
+            Start-Sleep -Seconds 5
+            $process.Refresh()
+            if ($process.HasExited) { throw "Ordinary GUI launch exited: $($process.ExitCode)" }
+            "normal_launch_alive=True" | Add-Content qa-artifacts/QA.txt
+            if ($process.MainWindowTitle -notmatch 'AutoPush') { throw 'Ordinary GUI did not expose its main window title' }
+            "window_title=$($process.MainWindowTitle)" | Add-Content qa-artifacts/QA.txt
+          } finally {
+            if ($process -and -not $process.HasExited) {
+              $null = $process.CloseMainWindow()
+              if (-not $process.WaitForExit(3000)) { Stop-Process -Id $process.Id -Force }
+            }
+            $uninstall = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart /L*v `"$uninstallLog`"" -Wait -PassThru
+            "uninstall_exit=$($uninstall.ExitCode)" | Add-Content qa-artifacts/QA.txt
+            if ($uninstall.ExitCode -notin @(0,3010) -or (Test-Path $app)) { throw 'MSI uninstall failed' }
+          }
+      - name: Upload test evidence (even on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autopush-windows-msi-qa
+          path: qa-artifacts/
+          if-no-files-found: warn
+          retention-days: 7

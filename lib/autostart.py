@@ -7,6 +7,8 @@ APP_NAME = "AutoPush"
 
 # 組合開機啟動指令: 優先使用 pythonw.exe(無主控台黑窗)搭配 --minimized 參數，啟動後直接縮到系統匣背景執行
 def _startup_command():
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" --minimized'
     python_exe = sys.executable
     pythonw_exe = python_exe.replace("python.exe", "pythonw.exe")
     exe = pythonw_exe if os.path.isfile(pythonw_exe) else python_exe
